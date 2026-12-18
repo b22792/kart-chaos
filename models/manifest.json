@@ -1,0 +1,34 @@
+{
+  "kart": {
+    "file": "kart.glb",
+    "triangles": 524
+  },
+  "teacup_kart": {
+    "file": "teacup_kart.glb",
+    "triangles": 340
+  },
+  "item_box": {
+    "file": "item_box.glb",
+    "triangles": 32
+  },
+  "banana": {
+    "file": "banana.glb",
+    "triangles": 40
+  },
+  "missile": {
+    "file": "missile.glb",
+    "triangles": 80
+  },
+  "coin": {
+    "file": "coin.glb",
+    "triangles": 88
+  },
+  "ramp": {
+    "file": "ramp.glb",
+    "triangles": 48
+  },
+  "mushroom": {
+    "file": "mushroom.glb",
+    "triangles": 128
+  }
+}
