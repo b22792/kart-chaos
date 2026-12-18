@@ -1,5 +1,5 @@
 "use strict";
-/* Kart Chaos v1.0 — original WebGL arcade kart racer.
+/* Kart Chaos v1.1.2 — original WebGL arcade kart racer.
    Rendering: hand-written GLSL shaders + procedural low-poly models (no external assets).
    Backend: Node.js leaderboard/profile API with offline local-save fallback. */
 const $ = id => document.getElementById(id);
@@ -147,7 +147,7 @@ uniform mat4 uMVP; uniform float uScale;
 varying vec3 vColor;
 void main(){
   vec4 clip = uMVP * vec4(aPos, 1.0);
-  gl_PointSize = clamp(aSize * uScale / max(1.0, -clip.z), 1.0, 42.0);
+  gl_PointSize = clamp(aSize * uScale / max(1.0, -clip.z), 1.0, 14.0);
   vColor = aColor; gl_Position = clip;
 }`;
 const POINT_FS = `
@@ -397,10 +397,10 @@ function drawSky(cfg, dist){
   }
   // sun / moon with halo rings
   const sunX = -62, sunY = art.sunY;
-  ringFacing([sunX,sunY,zSky+8], 17.5, 2.6, art.sun, 0.35, 36);
-  ringFacing([sunX,sunY,zSky+8], 13.2, 1.7, art.sun, 0.55, 36);
-  discFacing([sunX,sunY,zSky+9], 10.5, art.sun, 1.15, 32);
-  discFacing([sunX+2.6,sunY+2.2,zSky+10], 8.2, shade(art.sun,1.25), 1.2, 28);
+  ringFacing([sunX,sunY,zSky+8], 17.5, 2.6, art.sun, 0.14, 36);
+  ringFacing([sunX,sunY,zSky+8], 13.2, 1.7, art.sun, 0.22, 36);
+  discFacing([sunX,sunY,zSky+9], 10.5, art.sun, 0.75, 32);
+  discFacing([sunX+2.6,sunY+2.2,zSky+10], 8.2, shade(art.sun,1.25), 0.8, 28);
   if (art.night) discFacing([sunX+4.4,sunY+2.8,zSky+11], 7.6, mixHex(art.top,art.horizon,0.25), 0.5, 28); // crescent bite
   // rainbow arc on Cloud Kingdom / Rainbow Volcano
   if (meta.selectedMap===2 || meta.selectedMap===5){
@@ -426,16 +426,16 @@ function drawSky(cfg, dist){
     octa([mx, mh*0.32-4, -168],[24+hash(i*3.1)*12, mh, 16], shade(art.hill,1.08), {}, 0.08);
   }
   // drifting low-poly clouds (parallax wrap, seeded)
-  for (let i=0;i<12;i++){
+  for (let i=0;i<9;i++){
     const h1=hash(i*13.7), h2=hash(i*29.3), h3=hash(i*7.9);
     const span=340;
     let cx = ((h1*span + t*(1.1+h3*1.4) - dist*0.10) % span + span) % span - span/2;
-    const cy = 27 + h2*30, cz = -95 - h3*85, s = 0.8+h2*1.15;
+    const cy = 36 + h2*26, cz = -110 - h3*75, s = 0.62+h2*0.8;
     const col = art.night ? "#8fa3cc" : "#ffffff", shadeCol = art.night ? "#5f74a8" : "#d9ecff";
-    octa([cx,cy,cz],[7.5*s,2.5*s,4.2*s],col,{},0.22);
-    octa([cx-4.6*s,cy-0.7*s,cz],[4.6*s,1.9*s,3.4*s],shadeCol,{},0.18);
-    octa([cx+4.8*s,cy-0.5*s,cz],[5.0*s,2.1*s,3.6*s],col,{},0.22);
-    octa([cx+0.6*s,cy+1.7*s,cz],[4.4*s,2.2*s,3.6*s],col,{},0.26);
+    octa([cx,cy,cz],[7.5*s,2.5*s,4.2*s],col,{},0.08);
+    octa([cx-4.6*s,cy-0.7*s,cz],[4.6*s,1.9*s,3.4*s],shadeCol,{},0.06);
+    octa([cx+4.8*s,cy-0.5*s,cz],[5.0*s,2.1*s,3.6*s],col,{},0.08);
+    octa([cx+0.6*s,cy+1.7*s,cz],[4.4*s,2.2*s,3.6*s],col,{},0.10);
   }
 }
 function drawHouse(bx,bz,side,h,cfg){
@@ -481,8 +481,8 @@ function drawTree(bx,bz,h,cfg){
 function drawLamp(lx,lz,side,cfg){
   cylinder([lx,2.6,lz],0.16,5.2,"#33415e",{},0.08,8);
   box([lx-side*0.85,5.15,lz],[1.9,0.18,0.18],"#33415e",{},0.08);
-  octa([lx-side*1.7,4.85,lz],[0.5,0.58,0.5],"#fff3b0",{},1.25);
-  ringFlat([lx-side*1.7,0.14,lz],1.5,0.3,"#fff3b0",0.35,20);
+  octa([lx-side*1.7,4.85,lz],[0.42,0.5,0.42],"#fff3b0",{},0.7);
+  ringFlat([lx-side*1.7,0.14,lz],1.5,0.3,"#fff3b0",0.16,20);
   box([lx,0.4,lz],[0.85,0.8,0.85],cfg.edge,{},0.3);
 }
 function drawCrowd(mx,mz,seg,side,cfg){
@@ -898,7 +898,7 @@ function burst(x,y,z,color,n=14,speed=6){
   for(let i=0;i<n;i++){
     const a=rand(0,Math.PI*2), v=rand(0.3,1)*speed;
     state.particles.push({x,y,z,vx:Math.cos(a)*v,vy:rand(1,5),vz:Math.sin(a)*v+3,
-      life:rand(0.35,0.8),max:0.8,size:rand(0.1,0.26),color});
+      life:rand(0.35,0.8),max:0.8,size:rand(0.06,0.15),color});
   }
 }
 function ring(x,y,z,color,maxR=4){ state.rings.push({x,y,z,color,r:0.4,maxR,life:0.55}); }
@@ -1557,7 +1557,7 @@ function render(){
   // particles / rings
   for(const pt of state.particles){
     const s=pt.size*clamp(pt.life/pt.max,0,1);
-    box([pt.x,pt.y,pt.z],[s,s,s],pt.color,{yaw:T()*5},0.8);
+    box([pt.x,pt.y,pt.z],[s*0.55,s*0.55,s*0.55],pt.color,{yaw:T()*5},0.45);
   }
   for(const r of state.rings)ringFlat([r.x,r.y,r.z],r.r,0.3,r.color,0.9,36);
   // camera: perfectly aligned behind kart, smooth follow, look-ahead into curve
@@ -1568,7 +1568,7 @@ function render(){
   let shakeX=0,shakeY=0;
   if(settings.shake&&state.shake>0){shakeX=rand(-1,1)*state.shake*0.4;shakeY=rand(-1,1)*state.shake*0.3;state.shake*=0.86;}
   const eye=[camX+shakeX,camY+shakeY,11.5];
-  const look=[player.x*0.82+(centerAt(state.distance+55)-centerAt(state.distance))*0.22,1.7+player.y*0.7,-30];
+  const look=[player.x*0.82+(centerAt(state.distance+55)-centerAt(state.distance))*0.22,(state.mode==="menu"?0.95:1.7)+player.y*0.7,-30];
   const fov=1.08+clamp(state.speed/60,0,0.3)+(state.boostTimer>0?0.09:0);
   const proj=matPerspective(fov,W/H,0.1,420);
   const view=matLookAt(eye,look,[0,1,0]);
@@ -1591,14 +1591,14 @@ function render(){
   setVec3("uFogColor",art.fog); setVec3("uSkyTint",art.top); setVec3("uGroundTint",cfg.ground);
   gl.drawArrays(gl.TRIANGLES,0,verts.length/10);
   const pts=[];
-  if(settings.particles)for(let i=0;i<110;i++){
+  if(settings.particles)for(let i=0;i<36;i++){ // faint sky motes, kept off the road
     const wt=T();
-    const wx=((i*37.7)%52)-26, wz=-((i*53.3+wt*30)%130)+8;
-    const wy=15-((i*29.1+wt*7)%15);
-    const c=hexRgb("#ffffff");pts.push(wx,wy,wz,c[0],c[1],c[2],1.4);
+    const wx=(i%2?1:-1)*(13+((i*37.7)%20)), wz=-28-((i*53.3+wt*14)%95);
+    const wy=7+((i*29.1+wt*3)%11);
+    const c=hexRgb("#cfe8ff");pts.push(wx,wy,wz,c[0]*0.32,c[1]*0.32,c[2]*0.32,0.4);
   }
   for(const pt of state.particles){const c=hexRgb(pt.color);
-    pts.push(pt.x,pt.y,pt.z,c[0],c[1],c[2],pt.size*26*clamp(pt.life/pt.max,0,1));}
+    pts.push(pt.x,pt.y,pt.z,c[0],c[1],c[2],pt.size*9*clamp(pt.life/pt.max,0,1));}
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.depthMask(false);
   gl.useProgram(pointProg);
   gl.bindBuffer(gl.ARRAY_BUFFER,pointBuf);
@@ -1608,7 +1608,7 @@ function render(){
     if(loc>=0){gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,pstride,off*4);}};
   pbind("aPos",3,0);pbind("aColor",3,3);pbind("aSize",1,6);
   gl.uniformMatrix4fv(gl.getUniformLocation(pointProg,"uMVP"),false,mvp);
-  gl.uniform1f(gl.getUniformLocation(pointProg,"uScale"),canvas.height*0.055);
+  gl.uniform1f(gl.getUniformLocation(pointProg,"uScale"),canvas.height*0.028);
   gl.drawArrays(gl.POINTS,0,pts.length/7);
   gl.depthMask(true);gl.disable(gl.BLEND);
 }
@@ -1770,6 +1770,7 @@ function frame(now){
     state.time+=Math.min(frameMs,50)/1000;
     state.distance+=Math.min(frameMs,50)/1000*7; // menu attract drive
     player.x=Math.sin(state.time*0.55)*3.4;
+    player.y=0.55+Math.sin(state.time*2.2)*0.12; // menu hover preview
     player.yaw=Math.cos(state.time*0.55)*0.3;
     player.spin+=Math.min(frameMs,50)/1000*13;
     for(const pt of state.particles){pt.life-=frameMs/1000;pt.z+=pt.vz*frameMs/1000;}
