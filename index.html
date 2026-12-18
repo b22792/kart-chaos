@@ -8,7 +8,7 @@
   <title>Kart Chaos</title>
   <link rel="icon" href="public/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="public/manifest.webmanifest" />
-  <link rel="stylesheet" href="public/styles.css?v=8" />
+  <link rel="stylesheet" href="public/styles.css?v=9" />
 </head>
 <body>
   <main class="shell">
@@ -47,6 +47,7 @@
           <div id="speedText">LAP 1/3 • 0 km/h</div>
         </div>
       </div>
+      <canvas id="minimap" width="150" height="150" class="minimap hidden"></canvas>
       <div id="touchControls" class="touch-controls hidden">
         <div class="touch-left"><button data-key="left">◀</button><button data-key="right">▶</button></div>
         <div class="touch-right"><button data-key="brake">BRAKE</button><button data-key="drift">DRIFT</button><button data-key="nitro">NITRO</button><button data-key="gas" class="gas">GAS</button></div>
@@ -137,12 +138,12 @@
       </aside>
     </section>
     <footer class="footer">
-      <span>Kart Chaos v2.0.1</span>
+      <span>Kart Chaos v3.0</span>
       <span id="serverStatus">Checking server…</span>
       <span id="fpsText">FPS —</span>
-      <span>WebGL 3D • Original models • No external assets</span>
+      <span>Three.js 3D • Original art • No external assets</span>
     </footer>
   </main>
-  <script src="public/game.js?v=8"></script>
+  <script type="module" src="public/game3d.js?v=9"></script>
 </body>
 </html>
