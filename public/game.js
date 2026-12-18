@@ -8,10 +8,10 @@ const $ = id => document.getElementById(id);
 const store = (() => {
   const mem = {};
   let ok = false;
-  try { store.set("__nr_test","1"); localStorage.removeItem("__nr_test"); ok = true; } catch {}
+  try { localStorage.setItem("__kc_test","1"); localStorage.removeItem("__kc_test"); ok = true; } catch {}
   return {
-    get(k){ try { return ok ? store.get(k) : (mem[k] ?? null); } catch { return mem[k] ?? null; } },
-    set(k,v){ mem[k] = String(v); try { if (ok) store.set(k, String(v)); } catch {} }
+    get(k){ try { return ok ? localStorage.getItem(k) : (mem[k] ?? null); } catch { return mem[k] ?? null; } },
+    set(k,v){ mem[k] = String(v); try { if (ok) localStorage.setItem(k, String(v)); } catch {} }
   };
 })();
 const canvas = $("gameCanvas"), stage = $("stage");
@@ -1463,7 +1463,7 @@ const LOAD_STEPS=[
   ["Painting Bakery Boulevard…",()=>{drawTrack();}],
   ["Charging drift sparks…",()=>{burst(0,1.5,-6,"#e0aaff",24,7);}],
   ["Hiding bananas…",()=>{}],
-  ["Checking the cup standings…",async()=>{await syncProfile();}],
+  ["Checking the cup standings…",async()=>{await Promise.race([syncProfile(),new Promise(r=>setTimeout(r,1500))]);}],
   ["Ready, set…",()=>{refreshMenu();applySettings();}]
 ];
 async function boot(){
@@ -1492,7 +1492,7 @@ async function boot(){
     state.mode="menu";showScreen("menuScreen");refreshMenu();
     if(settings.music)startMusic();
   };
-  enter.onclick=go; setTimeout(go,9000);
+  enter.onclick=go; setTimeout(go,3500);
   requestAnimationFrame(frame);
 }
 boot();
