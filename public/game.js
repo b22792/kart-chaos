@@ -1741,7 +1741,7 @@ $("againBtn").onclick=()=>startRace(state.raceMode);
 $("menuBtn").onclick=()=>{state.mode="menu";showScreen("menuScreen");refreshMenu();};
 $("nextMapBtn").onclick=()=>{meta.selectedMap=Math.min(MAPS.length-1,meta.selectedMap+1);saveMeta();refreshMenu();startRace("gp");};
 $("reviveBtn").onclick=photoMode;
-$("submitBtn").onclick=async()=>{
+const submitBtnEl=$("submitBtn"); if(submitBtnEl) submitBtnEl.onclick=async()=>{
   const name=($("playerName").value||"Driver").slice(0,24);
   meta.playerName=name;saveMeta();
   $("submitStatus").textContent="Submitting…";
@@ -1818,3 +1818,4 @@ async function boot(){
   requestAnimationFrame(frame);
 }
 boot();
+setTimeout(()=>{try{const e=$("enterBtn");if(e&&e.classList.contains("hidden")){e.classList.remove("hidden");e.onclick=()=>{$("loadingScreen").classList.add("hidden");state.mode="menu";showScreen("menuScreen");refreshMenu();};}}catch{}},6000);
