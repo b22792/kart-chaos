@@ -1,0 +1,14 @@
+{
+  "description": "Kart Chaos \u2014 full-stack WebGL arcade kart racer: 6 unlockable maps, coins, upgrades, skins, settings, leaderboard.",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "server/server.js",
+  "name": "kart-chaos",
+  "private": true,
+  "scripts": {
+    "check": "node --check server/server.js && node --check public/game.js",
+    "start": "node server/server.js"
+  },
+  "version": "1.0.0"
+}

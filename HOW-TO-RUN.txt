@@ -1,0 +1,23 @@
+KART CHAOS — HOW TO RUN
+=======================
+1. Extract this ZIP anywhere (Desktop is fine).
+2. Double-click PLAY-GAME.bat
+   - If Node.js is installed: the backend server starts and the game
+     auto-opens at http://localhost:8080 (leaderboard + saves active).
+   - If Node.js is NOT installed: the game opens directly in your
+     browser in offline mode (progress still saves on your device).
+3. Wait for loading, click START YOUR KARTS, then GRAND PRIX.
+
+CONTROLS
+--------
+W / Up ......... Gas          (hold exactly at "2" = Rocket Start!)
+A,D / Arrows ... Steer
+Space .......... Hold while steering = drift; release = mini-turbo
+                 Tap mid-air off a ramp = trick + landing boost
+E .............. Use item     (hold E = drag banana/shield behind you)
+H .............. Horn / emote
+P / Esc ........ Pause
+Mobile: on-screen buttons. Gamepad supported.
+
+MODES: Grand Prix, Balloon Battle, UFO Elimination, Ghost Time Trial.
+Win a track (P1) to unlock the next one free, or buy it with coins.

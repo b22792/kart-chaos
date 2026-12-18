@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#070b17" />
+  <meta name="description" content="Kart Chaos — cute kart racing, drift boosts, missiles, bananas, 6 colorful tracks." />
+  <title>Kart Chaos</title>
+  <link rel="icon" href="public/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="public/manifest.webmanifest" />
+  <link rel="stylesheet" href="public/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">⚡</span><span>KART <b class="brand-3d">CHAOS</b></span></div>
+      <div class="top-actions">
+        <span class="coin-pill" title="Coins">◉ <b id="coinCount">0</b></span>
+        <button id="soundBtn" class="icon-btn" aria-label="Toggle sound">Sound: On</button>
+        <button id="pauseBtn" class="icon-btn hidden" aria-label="Pause game">Pause</button>
+      </div>
+    </header>
+    <section class="stage" id="stage">
+      <canvas id="gameCanvas" aria-label="Kart Chaos game canvas"></canvas>
+      <div id="floatLayer" class="float-layer"></div>
+      <div id="vignette" class="vignette"></div>
+      <div id="damageFlash" class="damage-flash"></div>
+      <div id="hud" class="hud hidden">
+        <div class="hud-left">
+          <div class="bar-label"><span id="mapText">BAKERY BOULEVARD</span><b id="goalText">0 / 800m</b></div>
+          <div class="bar"><div id="goalBar" class="bar-fill xp"></div></div>
+          <div class="ability-row">
+            <span id="powerMagnet" class="ability">🎁 Item</span>
+            <span id="powerShield" class="ability">🛡 Shield</span>
+            <span id="powerJet" class="ability">⭐ Boost</span>
+            <span id="powerDouble" class="ability">⭐ Boost</span>
+          </div>
+        </div>
+        <div class="hud-center">
+          <div id="distanceText">0m</div>
+          <div id="speedText">SPEED ×1.0</div>
+          <div id="comboText" class="combo hidden">NEAR MISS ×2</div>
+        </div>
+        <div class="hud-right">
+          <div>SCORE <b id="scoreText">0</b></div>
+          <div>COINS <b id="runCoins">0</b></div>
+          <div id="dashText">POSITION —</div>
+        </div>
+      </div>
+      <div id="touchControls" class="touch-controls hidden">
+        <div class="touch-left"><button data-key="left">◀</button><button data-key="right">▶</button></div>
+        <div class="touch-right"><button data-key="brake">BRAKE</button><button data-key="drift">DRIFT</button><button data-key="nitro">NITRO</button><button data-key="gas" class="gas">GAS</button></div>
+      </div>
+      <div id="announce" class="announce hidden"></div>
+      <div id="toast" class="toast hidden"></div>
+      <section id="loadingScreen" class="loading-screen">
+        <div class="loading-card">
+          <div class="loading-orbit"><span class="loading-core">⚡</span></div>
+          <p class="eyebrow">KART CHAOS</p>
+          <h2>Inflating the karts…</h2>
+          <div class="loading-bar"><div id="loadingFill"></div></div>
+          <div class="loading-row"><span id="loadingStage">Starting engines</span><b id="loadingPct">0%</b></div>
+          <ul id="loadingList" class="loading-list"></ul>
+          <p id="loadingTip" class="loading-tip">Tip: Drift sparks Blue to Orange to Purple = bigger boost!</p>
+          <button id="enterBtn" class="primary-btn hidden">START YOUR KARTS ▶</button>
+        </div>
+      </section>
+      <section id="menuScreen" class="screen">
+        <p class="eyebrow">CUTE KART RACING • 6 TRACKS • 4 MODES • DESKTOP + MOBILE</p>
+        <h1>Race. Drift.<br /><em>Chaos!</em></h1>
+        <p class="sub">Chain drifts, grab mystery boxes, banana your rivals and fight for 1st place across Bakery Boulevard to Cloud Kingdom.</p>
+        <div class="menu-actions">
+          <button id="playBtn" class="primary-btn">▶ GRAND PRIX</button>
+          <button id="balloonBtn" class="secondary-btn">🎈 Balloon Battle</button>
+          <button id="ufoBtn" class="secondary-btn">🛸 UFO Elimination</button>
+          <button id="trialBtn" class="secondary-btn">👻 Time Trial</button>
+          <button id="mapsBtn" class="secondary-btn">🏁 Tracks</button>
+          <button id="shopBtn" class="secondary-btn">🛠 Garage</button>
+          <button id="missionsBtn" class="secondary-btn">🎯 Daily Missions</button>
+          <button id="leaderBtn" class="secondary-btn">Leaderboard</button>
+          <button id="howBtn" class="secondary-btn">How to Play</button>
+          <button id="settingsBtn" class="secondary-btn">⚙ Settings</button>
+        </div>
+        <div class="controls-strip">
+          <span><kbd>W</kbd> Gas</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>Space</kbd> Drift/Trick</span><span><kbd>E</kbd> Item</span><span><kbd>H</kbd> Horn</span>
+          <span>Touch buttons on mobile</span><span><kbd>P</kbd> Pause</span>
+        </div>
+        <p id="stageLine" class="best-line"></p>
+        <p id="bestLine" class="best-line"></p>
+      </section>
+      <section id="pauseScreen" class="screen modal hidden">
+        <p class="eyebrow">PAUSED</p>
+        <h2>Snack break.</h2>
+        <div class="menu-actions vertical">
+          <button id="resumeBtn" class="primary-btn">Resume</button>
+          <button id="restartBtn" class="secondary-btn">Restart Run</button>
+          <button id="quitBtn" class="secondary-btn">Quit to Menu</button>
+        </div>
+      </section>
+      <section id="overScreen" class="screen modal hidden">
+        <p class="eyebrow" id="overEyebrow">FINISH!</p>
+        <h2 id="overTitle">What a race!</h2>
+        <div id="finalStats" class="final-stats"></div>
+        <form id="scoreForm" class="score-form">
+          <input id="playerName" maxlength="16" placeholder="Your driver name" autocomplete="nickname" />
+          <button class="secondary-btn" type="submit">Submit Score</button>
+        </form>
+        <p id="submitStatus" class="submit-status"></p>
+        <div class="menu-actions">
+          <button id="againBtn" class="primary-btn">Race Again</button>
+          <button id="reviveBtn" class="secondary-btn hidden">📸 Photo Mode</button>
+          <button id="nextMapBtn" class="secondary-btn hidden">Next Map ▶</button>
+          <button id="menuBtn" class="secondary-btn">Main Menu</button>
+        </div>
+      </section>
+      <aside id="drawer" class="drawer hidden" aria-live="polite">
+        <div class="drawer-head"><h2 id="drawerTitle">Panel</h2><button id="drawerClose" class="icon-btn">Close</button></div>
+        <div id="drawerBody"></div>
+      </aside>
+    </section>
+    <footer class="footer">
+      <span>Kart Chaos v1.0</span>
+      <span id="serverStatus">Checking server…</span>
+      <span id="fpsText">FPS —</span>
+      <span>WebGL 3D • Original models • No external assets</span>
+    </footer>
+  </main>
+  <script src="public/game.js"></script>
+</body>
+</html>
