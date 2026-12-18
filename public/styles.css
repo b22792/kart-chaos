@@ -257,3 +257,9 @@ canvas{image-rendering:auto}
 .menu-subrow .secondary-btn{padding:9px 8px}
 
 @media(max-width:900px){.selector{grid-template-columns:58px 38px 1fr 38px}.sel-value{font-size:15px}.selector-label{padding-left:6px}}
+
+/* ===== v2.0.1 results podium: no wrap mess, no empty grid gap ===== */
+.final-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.final-stats div{min-width:0}
+.final-stats .podium-cell b{font-size:17px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){.final-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.final-stats .podium-cell{grid-column:span 2}}

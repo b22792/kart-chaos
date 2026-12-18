@@ -1,5 +1,5 @@
 "use strict";
-/* Kart Chaos v2.0 — original WebGL arcade kart racer.
+/* Kart Chaos v2.0.1 — original WebGL arcade kart racer.
    Rendering: hand-written GLSL shaders + procedural low-poly models (no external assets).
    Backend: Node.js leaderboard/profile API with offline local-save fallback. */
 const $ = id => document.getElementById(id);
@@ -107,13 +107,18 @@ async function loadServerProfile(){
 
 /* ---------- WebGL setup (GLSL) ---------- */
 const gl = canvas.getContext("webgl", { antialias:true, alpha:false }) || canvas.getContext("experimental-webgl");
-let W = 960, H = 620, qualityScale = 1;
+let W = 960, H = 620, qualityScale = 0.85, qualityCapW = 1366; // balanced default; auto-quality adapts from here
 let _rsW=0,_rsH=0,_rsD=0;
 function resize(){
   const r = stage.getBoundingClientRect();
-  const dpr = Math.min(2, window.devicePixelRatio || 1) * qualityScale;
   W = Math.max(320, r.width); H = Math.max(320, r.height);
-  const bw=Math.round(W*dpr), bh=Math.round(H*dpr);
+  // Cap the backing store (~1366x768 max) and scale uniformly: CSS still fills
+  // the whole viewport, so the view stays full-screen and crisp, not blurry,
+  // while fill-rate cost stays bounded on large / software-rendered displays.
+  const capW = qualityCapW;
+  const capH = capW*9/16;
+  const dpr = Math.min(Math.min(2, window.devicePixelRatio || 1) * qualityScale, capW/W, capH/H);
+  const bw=Math.max(320,Math.round(W*dpr)), bh=Math.max(180,Math.round(H*dpr));
   if (bw!==_rsW||bh!==_rsH){ _rsW=bw;_rsH=bh;_rsD=dpr;
     canvas.width=bw; canvas.height=bh;
     if (gl) gl.viewport(0,0,bw,bh); }
@@ -839,7 +844,9 @@ const settings = Object.assign(
   JSON.parse(store.get("kartchaos-settings") || "{}"));
 function saveSettings(){ store.set("kartchaos-settings", JSON.stringify(settings)); applySettings(); }
 function applySettings(){
-  qualityScale = settings.quality==="high" ? 1 : settings.quality==="medium" ? 0.75 : settings.quality==="low" ? 0.55 : qualityScale;
+  qualityCapW = settings.quality==="high" ? 1440 : 1366;
+  qualityScale = settings.quality==="high" ? 1 : settings.quality==="medium" ? 0.8 : settings.quality==="low" ? 0.6 : qualityScale;
+  resize();
   $("fpsText").style.display = settings.fps ? "" : "none";
 }
 
@@ -962,7 +969,7 @@ function spawnPattern(){
 }
 function makeRivals(){
   state.rivals=RIVAL_DEFS.map((d,i)=>({
-    name:d[0],emoji:d[1],color:d[2],progress:[-4,3,9,14,19,24,29][i],x:[-4.5,4.5,-2.2,2.2,-5.5,5.5,0][i],
+    name:d[0],emoji:d[1],color:d[2],progress:[-20,-14,6,10.5,15,19.5,24][i],x:[-4.5,4.5,-3.4,3.4,-5.2,5.2,0][i],
     speed:rand(24,29),skill:rand(0.92,1.05),spin:0,spinTimer:0,balloons:3,
     shield:false,cloud:0,flat:0,hitCount:0,phase:rand(0,6),alive:true,body:BODIES[i%BODIES.length].id
   }));
@@ -1033,7 +1040,7 @@ function finishRace(reason="finish"){
     <div><span>Coins</span><b>◉ ${state.runCoins}</b></div>
     <div><span>Near misses</span><b>${state.nearMisses}</b></div>
     <div><span>Cup points</span><b>${meta.cupPoints||0} (+${points})</b></div>
-    <div><span>Podium</span><b>${podium.map((p,i)=>["🥇","🥈","🥉"][i]+" "+p.name).join("  ")}</b></div>`;
+    <div class="podium-cell"><span>Podium</span><b>${podium.map((p,i)=>["🥇","🥈","🥉"][i]+" "+p.name).join("<br>")}</b></div>`;
   $("reviveBtn").classList.remove("hidden");
   $("nextMapBtn").classList.toggle("hidden",!(meta.selectedMap<MAPS.length-1&&meta.unlockedMaps>meta.selectedMap+1));
   $("submitStatus").textContent="";
@@ -1570,7 +1577,7 @@ function render(){
   for(const r of state.rivals){
     if(!r.alive)continue;
     const rz=-(r.progress-state.distance);
-    if(rz>18||rz<-165)continue;
+    if(rz>3||rz<-165)continue; // behind the player = behind camera, never draw huge/cut-off
     const rx=relX(r.x,r.progress);
     const spinYaw=r.spinTimer>0?T()*14:Math.sin(state.time*2+r.phase)*0.14;
     drawKart(rx,Math.abs(Math.sin(T()*6+r.phase))*0.07,rz,{body:r.body,color:r.color,yaw:spinYaw,
@@ -1601,15 +1608,15 @@ function render(){
   const targetX=state.mode==="menu"?player.x*0.35:
     player.x*0.62+(centerAt(state.distance+42)-centerAt(state.distance))*0.16;
   camX+=(targetX-camX)*0.09;
-  const targetY=(state.mode==="menu"?7.6:6.3)+player.y*0.55+clamp(state.speed*0.012,0,0.7);
+  const targetY=(state.mode==="menu"?7.6:5.1)+player.y*0.55+clamp(state.speed*0.01,0,0.55);
   camY+=(targetY-camY)*0.08;
   let shakeX=0,shakeY=0;
   if(settings.shake&&state.shake>0){shakeX=rand(-1,1)*state.shake*0.4;shakeY=rand(-1,1)*state.shake*0.3;state.shake*=0.86;}
-  const eye=[camX+shakeX,camY+shakeY,state.mode==="menu"?9.2:11.5];
+  const eye=[camX+shakeX,camY+shakeY,state.mode==="menu"?9.2:8.8];
   const look=[state.mode==="menu"?player.x*0.55:
     player.x*0.82+(centerAt(state.distance+55)-centerAt(state.distance))*0.22,
-    (state.mode==="menu"?-1.6:1.7)+player.y*0.7,state.mode==="menu"?-22:-30];
-  const fovT=1.06+clamp(state.speed/55,0,0.34)+(state.boostTimer>0?0.12:0);
+    (state.mode==="menu"?-1.6:1.45)+player.y*0.7,state.mode==="menu"?-22:-26];
+  const fovT=(state.mode==="menu"?1.06:1.02)+clamp(state.speed/55,0,0.3)+(state.boostTimer>0?0.1:0);
   fovCur+=(fovT-fovCur)*0.06; const fov=fovCur;
   const proj=matPerspective(fov,W/H,0.1,420);
   const view=matLookAt(eye,look,[0,1,0]);
@@ -1811,9 +1818,10 @@ function frame(now){
   requestAnimationFrame(frame);
   const frameMs=now-lastT; lastT=now;
   frameEma=frameEma*0.92+Math.min(frameMs,80)*0.08;
-  if(settings.quality==="auto"&&now-lastQualityChange>2200){
-    if(frameEma>21&&qualityScale>0.75){qualityScale=Math.max(0.75,qualityScale-0.12);lastQualityChange=now;}
-    else if(frameEma<12.5&&qualityScale<1){qualityScale=Math.min(1,qualityScale+0.12);lastQualityChange=now;}
+  if(settings.quality==="auto"&&now-lastQualityChange>900){
+    const minScale=Math.min(0.85,Math.max(0.5,1024/Math.max(W,1))); // never drop below ~1024px backing: stays crisp
+    if(frameEma>20&&qualityScale>minScale){qualityScale=Math.max(minScale,qualityScale-0.1);lastQualityChange=now;resize();}
+    else if(frameEma<13.5&&qualityScale<0.95){qualityScale=Math.min(0.95,qualityScale+0.05);lastQualityChange=now;resize();}
   }
   $("fpsText").textContent=Math.round(1000/Math.max(frameEma,1))+" FPS";
   if(state.mode==="playing"||state.mode==="countdown"){
