@@ -8,7 +8,7 @@
   <title>Kart Chaos</title>
   <link rel="icon" href="public/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="public/manifest.webmanifest" />
-  <link rel="stylesheet" href="public/styles.css" />
+  <link rel="stylesheet" href="public/styles.css?v=5" />
 </head>
 <body>
   <main class="shell">
@@ -103,7 +103,7 @@
         <div id="finalStats" class="final-stats"></div>
         <form id="scoreForm" class="score-form">
           <input id="playerName" maxlength="16" placeholder="Your driver name" autocomplete="nickname" />
-          <button class="secondary-btn" type="submit">Submit Score</button>
+          <button class="secondary-btn" type="button" id="submitBtn">Submit Score</button>
         </form>
         <p id="submitStatus" class="submit-status"></p>
         <div class="menu-actions">
@@ -125,6 +125,6 @@
       <span>WebGL 3D • Original models • No external assets</span>
     </footer>
   </main>
-  <script src="public/game.js"></script>
+  <script src="public/game.js?v=5"></script>
 </body>
 </html>
