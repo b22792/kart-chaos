@@ -128,13 +128,17 @@ void main(){
 const MESH_FS = `
 precision mediump float;
 varying vec3 vColor; varying vec3 vNormal; varying float vGlow; varying float vDepth;
+uniform vec3 uFogColor; uniform vec3 uSkyTint; uniform vec3 uGroundTint;
 void main(){
   vec3 n = normalize(vNormal);
   vec3 lightDir = normalize(vec3(-0.45, 0.85, 0.35));
   float diff = max(abs(dot(n, lightDir)), 0.0);
-  vec3 col = vColor * (0.38 + 0.72 * diff) + vColor * vGlow * 0.9;
-  float fog = smoothstep(70.0, 190.0, vDepth);
-  col = mix(col, vec3(0.027, 0.043, 0.090), fog * 0.85);
+  vec3 hemi = mix(uGroundTint, uSkyTint, n.y * 0.5 + 0.5);
+  float rim = pow(1.0 - abs(n.z), 3.0);
+  vec3 col = vColor * (0.36 + 0.74 * diff) + vColor * hemi * 0.30
+           + uSkyTint * rim * 0.14 + vColor * vGlow * 0.9;
+  float fog = smoothstep(75.0, 205.0, vDepth);
+  col = mix(col, uFogColor, fog * 0.88);
   gl_FragColor = vec4(col, 1.0);
 }`;
 const POINT_VS = `
@@ -203,13 +207,15 @@ let verts = [];
 function tri(a,b,c,color,glow=0){
   const ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2], vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
   let nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
-  const l=Math.hypot(nx,ny,nz)||1; nx/=l; ny/=l; nz/=l;
-  const col = hexRgb(color);
-  for (const p of [a,b,c]) verts.push(p[0],p[1],p[2], nx,ny,nz, col[0],col[1],col[2], glow);
+  const l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1; nx/=l; ny/=l; nz/=l;
+  const col = hexRgb(color), r=col[0], g=col[1], bl=col[2];
+  verts.push(a[0],a[1],a[2],nx,ny,nz,r,g,bl,glow,
+             b[0],b[1],b[2],nx,ny,nz,r,g,bl,glow,
+             c[0],c[1],c[2],nx,ny,nz,r,g,bl,glow);
 }
 function quad(a,b,c,d,color,glow=0){ tri(a,b,c,color,glow); tri(a,c,d,color,glow); }
 function xform(p, center, o={}){
-  let [x,y,z] = p;
+  let x=p[0], y=p[1], z=p[2];
   const s = o.scale || [1,1,1]; x*=s[0]; y*=s[1]; z*=s[2];
   if (o.pitch) { const c=Math.cos(o.pitch), sn=Math.sin(o.pitch); const y2=y*c-z*sn, z2=y*sn+z*c; y=y2; z=z2; }
   if (o.bank) { const c=Math.cos(o.bank), sn=Math.sin(o.bank); const x2=x*c-y*sn, y2=x*sn+y*c; x=x2; y=y2; }
@@ -254,7 +260,35 @@ function poly(points, faces, color, center, o={}, glow=0){
   const pts = points.map(p => xform(p, center, o));
   for (const f of faces) { if (f.length===3) tri(pts[f[0]],pts[f[1]],pts[f[2]],color,glow); else quad(pts[f[0]],pts[f[1]],pts[f[2]],pts[f[3]],color,glow); }
 }
-function shadowDisc(x,z,r){ cylinder([x,0.07,z], r, 0.06, "#04060d", {}, 0, 14); }
+const shadeCache = {};
+function shade(hex, f){ // f<1 darker, f>1 lighter (toward white)
+  const k = hex+"|"+f;
+  if (!shadeCache[k]){
+    const c = hexRgb(hex).map(v => f<=1 ? v*f : v+(1-v)*(f-1));
+    shadeCache[k] = "#"+c.map(v=>Math.round(clamp(v,0,1)*255).toString(16).padStart(2,"0")).join("");
+  }
+  return shadeCache[k];
+}
+function mixHex(a,b,t){
+  const ca=hexRgb(a), cb=hexRgb(b);
+  return "#"+ca.map((v,i)=>Math.round((v+(cb[i]-v)*t)*255).toString(16).padStart(2,"0")).join("");
+}
+function ringFacing(center, radius, width, color, glow=0, seg=28){ // ring in XY plane, faces camera
+  for(let i=0;i<seg;i++){ const a1=i/seg*TAU, a2=(i+1)/seg*TAU, r1=radius-width/2, r2=radius+width/2;
+    quad([center[0]+Math.cos(a1)*r1,center[1]+Math.sin(a1)*r1,center[2]],
+         [center[0]+Math.cos(a2)*r1,center[1]+Math.sin(a2)*r1,center[2]],
+         [center[0]+Math.cos(a2)*r2,center[1]+Math.sin(a2)*r2,center[2]],
+         [center[0]+Math.cos(a1)*r2,center[1]+Math.sin(a1)*r2,center[2]], color, glow); }
+}
+function discFacing(center, radius, color, glow=0, seg=20){
+  for(let i=0;i<seg;i++){ const a1=i/seg*TAU, a2=(i+1)/seg*TAU;
+    tri(center,[center[0]+Math.cos(a1)*radius,center[1]+Math.sin(a1)*radius,center[2]],
+        [center[0]+Math.cos(a2)*radius,center[1]+Math.sin(a2)*radius,center[2]],color,glow); }
+}
+function shadowDisc(x,z,r){ // soft two-layer blob shadow
+  cylinder([x,0.045,z], r*1.18, 0.05, "#24301f", {}, 0, 10);
+  cylinder([x,0.075,z], r*0.82, 0.05, "#10160e", {}, 0, 10);
+}
 
 /* ---------- tracks / drivers / garage ---------- */
 const MAPS = [
@@ -301,6 +335,16 @@ const TRAILS = [
 if (!meta.garage) meta.garage = { driver:0, body:0, wheels:0, trail:0, owned:["classic","donut","stars"] };
 if (!Array.isArray(meta.stickers)) meta.stickers = [];
 const mapCfg = () => MAPS[clamp(meta.selectedMap||0,0,MAPS.length-1)];
+/* Premium art direction per map: gradient sky, fog, sun/moon, hills */
+const SKY_ART = [
+  { top:"#3d8fe0", horizon:"#ffe3ee", fog:"#f6c9dc", sun:"#fff3b0", sunY:44, hill:"#5da85e", night:0 },
+  { top:"#2f7fe8", horizon:"#d8f4ff", fog:"#bfe6f7", sun:"#fff7cc", sunY:48, hill:"#e0b84e", night:0 },
+  { top:"#6a5cff", horizon:"#ffd6f2", fog:"#e3c8ff", sun:"#ffe9fb", sunY:42, hill:"#b18cff", night:0 },
+  { top:"#ff9a3d", horizon:"#ffe9b8", fog:"#f7cf96", sun:"#fff0a6", sunY:30, hill:"#7fae56", night:0 },
+  { top:"#0a1030", horizon:"#27406e", fog:"#1d2c52", sun:"#f4f6ff", sunY:46, hill:"#33507e", night:1 },
+  { top:"#2a0a2e", horizon:"#ff7a45", fog:"#7a3049", sun:"#ffb347", sunY:26, hill:"#4a1e2e", night:1 }
+];
+const skyArt = () => SKY_ART[clamp(meta.selectedMap||0,0,SKY_ART.length-1)];
 const centerAt = d => Math.sin(d*0.006)*11 + Math.sin(d*0.0021+1.3)*7;
 const SURFACES = [
   { name:"Asphalt", grip:1, drag:1, tint:null },
@@ -335,80 +379,302 @@ async function api(path,opts={}){
 /* ---------- 3D models ---------- */
 const T = () => performance.now() / 1000;
 function hash(n){ const x = Math.sin(n*127.1)*43758.5453; return x - Math.floor(x); }
+/* ---------- premium sky / scenery builders (all seeded, no flicker) ---------- */
+function drawSky(cfg, dist){
+  const art = skyArt(), t = T();
+  // gradient sky bands (horizon -> zenith)
+  const bands = 9, zSky = -215;
+  for (let i=0;i<bands;i++){
+    const y0 = -14 + i*13, y1 = y0 + 13.4;
+    quad([-280,y0,zSky],[280,y0,zSky],[280,y1,zSky],[-280,y1,zSky],
+      mixHex(art.horizon, art.top, Math.pow(i/(bands-1),1.25)), 0.55);
+  }
+  // stars on night maps
+  if (art.night) for (let i=0;i<70;i++){
+    const sx = (hash(i*3.7)-0.5)*420, sy = 26+hash(i*9.1)*74;
+    const tw = 0.45+0.55*Math.abs(Math.sin(t*1.6+i*1.7));
+    octa([sx,sy,zSky+6],[0.55,0.55,0.2],"#ffffff",{yaw:t*0.4+i},tw);
+  }
+  // sun / moon with halo rings
+  const sunX = -62, sunY = art.sunY;
+  ringFacing([sunX,sunY,zSky+8], 17.5, 2.6, art.sun, 0.35, 36);
+  ringFacing([sunX,sunY,zSky+8], 13.2, 1.7, art.sun, 0.55, 36);
+  discFacing([sunX,sunY,zSky+9], 10.5, art.sun, 1.15, 32);
+  discFacing([sunX+2.6,sunY+2.2,zSky+10], 8.2, shade(art.sun,1.25), 1.2, 28);
+  if (art.night) discFacing([sunX+4.4,sunY+2.8,zSky+11], 7.6, mixHex(art.top,art.horizon,0.25), 0.5, 28); // crescent bite
+  // rainbow arc on Cloud Kingdom / Rainbow Volcano
+  if (meta.selectedMap===2 || meta.selectedMap===5){
+    const cols=["#ff5d47","#ff9a3d","#fee440","#2ee6a8","#4cc9f0","#b18cff"];
+    cols.forEach((col,ci)=>{
+      const R = 96-ci*4.2;
+      for (let k=0;k<22;k++){
+        const a = Math.PI*(0.06+0.88*k/21);
+        box([Math.cos(a)*R, 2+Math.sin(a)*R*0.62, -198],[5.6,3.4,1],col,{bank:a-Math.PI/2},0.5);
+      }
+    });
+  }
+  // distant mountain / hill silhouette ring with snow-or-cream caps
+  for (let i=0;i<15;i++){
+    const mx = -196 + i*28 + (hash(i*17.3)-0.5)*10;
+    const mh = 26 + hash(i*5.9)*34, mr = 24 + hash(i*11.1)*14;
+    cone([mx, mh/2-6, -192], mr, mh, shade(art.hill, i%2?0.72:0.92), {}, 0.10, 7);
+    cone([mx, mh-6-mh*0.14, -192], mr*0.30, mh*0.30, art.night?"#dfe9ff":"#ffffff", {}, 0.28, 7);
+  }
+  for (let i=0;i<11;i++){ // nearer rolling hills
+    const mx = -170 + i*34 + (hash(i*23.7+4)-0.5)*12;
+    const mh = 13 + hash(i*7.3+2)*13;
+    octa([mx, mh*0.32-4, -168],[24+hash(i*3.1)*12, mh, 16], shade(art.hill,1.08), {}, 0.08);
+  }
+  // drifting low-poly clouds (parallax wrap, seeded)
+  for (let i=0;i<12;i++){
+    const h1=hash(i*13.7), h2=hash(i*29.3), h3=hash(i*7.9);
+    const span=340;
+    let cx = ((h1*span + t*(1.1+h3*1.4) - dist*0.10) % span + span) % span - span/2;
+    const cy = 27 + h2*30, cz = -95 - h3*85, s = 0.8+h2*1.15;
+    const col = art.night ? "#8fa3cc" : "#ffffff", shadeCol = art.night ? "#5f74a8" : "#d9ecff";
+    octa([cx,cy,cz],[7.5*s,2.5*s,4.2*s],col,{},0.22);
+    octa([cx-4.6*s,cy-0.7*s,cz],[4.6*s,1.9*s,3.4*s],shadeCol,{},0.18);
+    octa([cx+4.8*s,cy-0.5*s,cz],[5.0*s,2.1*s,3.6*s],col,{},0.22);
+    octa([cx+0.6*s,cy+1.7*s,cz],[4.4*s,2.2*s,3.6*s],col,{},0.26);
+  }
+}
+function drawHouse(bx,bz,side,h,cfg){
+  const wall = cfg.building[Math.floor(h*7)%4];
+  const w = 6.2+h*2.4, ht = 4.6+h*2.6;
+  box([bx,ht/2,bz],[w,ht,w],wall,{},0.05);                                   // walls
+  box([bx,0.35,bz],[w+0.7,0.7,w+0.7],shade(wall,0.78),{},0.04);              // plinth
+  cone([bx,ht+1.7,bz],w*0.78,3.6,cfg.prop,{yaw:Math.PI/4},0.14,4);           // pyramid roof
+  octa([bx,ht+3.6,bz],[0.42,0.42,0.42],cfg.accent,{},0.8);                   // roof jewel
+  box([bx+w*0.28,ht+2.2,bz+w*0.2],[0.8,1.9,0.8],"#b08968",{},0.05);          // chimney
+  octa([bx+w*0.28,ht+3.5+Math.sin(T()*2+h*9)*0.22,bz+w*0.2],[0.55,0.45,0.55],"#ffffff",{},0.3); // smoke puff
+  const fx = bx - side*(w/2+0.09);                                            // track-facing facade
+  box([fx,1.15,bz],[0.16,2.3,1.25],shade(cfg.prop,0.8),{},0.12);             // door
+  octa([fx-side*0.14,1.15,bz+0.42],[0.1,0.1,0.1],"#ffc93c",{},0.9);          // knob
+  for (const wy of [ht*0.62, ht*0.62]) for (const wz of [-w*0.27, w*0.27]){
+    box([fx,wy,bz+wz],[0.14,1.25,1.15],"#fff3b0",{},0.85);                   // glowing window
+    box([fx-side*0.05,wy,bz+wz],[0.08,1.25,0.13],"#ffffff",{},0.3);          // mullions
+    box([fx-side*0.05,wy,bz+wz],[0.08,0.13,1.15],"#ffffff",{},0.3);
+    box([fx-side*0.32,wy+0.85,bz+wz],[0.75,0.16,1.5],cfg.accent,{bank:side*0.5},0.35); // awning
+  }
+  for (let k=0;k<3;k++) box([bx-side*(w/2+1.6),0.55,bz-w/2+k*(w/2)],[0.16,1.1,0.16],"#ffffff",{},0.15); // picket fence
+  box([bx-side*(w/2+1.6),0.85,bz],[0.1,0.16,w],"#ffffff",{},0.15);
+}
+function drawTree(bx,bz,h,cfg){
+  if (h < 0.22){ // lollipop tree
+    cylinder([bx,2.0,bz],0.22,4.0,"#ffffff",{},0.15,8);
+    const cols=["#ff5d8f","#4cc9f0","#ffc93c","#2ee6a8"];
+    const col=cols[Math.floor(h*40)%4];
+    cylinder([bx,5.1,bz],1.9,0.5,col,{pitch:Math.PI/2},0.4,16);
+    cylinder([bx,5.1,bz-0.3],1.25,0.52,"#ffffff",{pitch:Math.PI/2},0.35,14);
+    cylinder([bx,5.1,bz-0.34],0.62,0.54,col,{pitch:Math.PI/2},0.5,12);
+    return;
+  }
+  cylinder([bx,1.7,bz],0.42,3.4,"#8a5a2b",{},0.04,8);
+  cylinder([bx,3.1,bz],0.26,1.6,"#a9713a",{bank:0.5},0.04,7);
+  const greens=["#2fbf71","#57cc99","#1f9d63"];
+  octa([bx,5.0,bz],[2.6,3.0,2.6],greens[Math.floor(h*9)%3],{},0.09);
+  octa([bx+1.5,4.0,bz+0.7],[1.7,1.9,1.7],greens[Math.floor(h*13+1)%3],{},0.09);
+  octa([bx-1.4,4.2,bz-0.6],[1.5,1.7,1.5],greens[Math.floor(h*17+2)%3],{},0.09);
+  for (let k=0;k<5;k++){ const a=h*20+k*1.9;
+    octa([bx+Math.cos(a)*2.1,4.6+Math.sin(a*2)*1.1,bz+Math.sin(a)*2.1],[0.24,0.24,0.24],"#ff5d47",{},0.55); } // fruit
+}
+function drawLamp(lx,lz,side,cfg){
+  cylinder([lx,2.6,lz],0.16,5.2,"#33415e",{},0.08,8);
+  box([lx-side*0.85,5.15,lz],[1.9,0.18,0.18],"#33415e",{},0.08);
+  octa([lx-side*1.7,4.85,lz],[0.5,0.58,0.5],"#fff3b0",{},1.25);
+  ringFlat([lx-side*1.7,0.14,lz],1.5,0.3,"#fff3b0",0.35,20);
+  box([lx,0.4,lz],[0.85,0.8,0.85],cfg.edge,{},0.3);
+}
+function drawCrowd(mx,mz,seg,side,cfg){
+  box([mx,0.5,mz],[3.6,1.0,1.4],shade(cfg.accent,0.85),{},0.15);            // stand
+  box([mx,1.25,mz],[3.6,0.5,1.1],"#ffffff",{},0.15);
+  const cols=[cfg.prop,cfg.accent,cfg.edge,"#4cc9f0","#2ee6a8"];
+  for (let k=0;k<3;k++){
+    const px=mx-0.95+k*0.95, bob=Math.abs(Math.sin(T()*6+seg*1.3+k*1.1))*0.34;
+    octa([px,1.95+bob,mz],[0.4,0.48,0.4],cols[((seg+k)%5+5)%5],{},0.3);            // body
+    octa([px,2.62+bob,mz],[0.34,0.34,0.34],"#ffe0bd",{},0.12);               // head
+    box([px-0.45,2.35+bob+Math.sin(T()*8+k)*0.12,mz],[0.13,0.55,0.13],cols[((seg+k)%5+5)%5],{bank:0.7},0.3); // arms up
+    box([px+0.45,2.35+bob+Math.cos(T()*8+k)*0.12,mz],[0.13,0.55,0.13],cols[((seg+k)%5+5)%5],{bank:-0.7},0.3);
+  }
+  box([mx-side*0.2,3.6,mz],[0.14,2.2,0.14],"#8a5a2b",{},0.05);                // sign post
+  box([mx-side*0.2,4.85,mz],[2.3,0.95,0.14],"#ffffff",{},0.3);               // sign board
+  octa([mx-side*0.2,4.85,mz-0.12],[0.42,0.42,0.1],cfg.edge,{yaw:T()*2},0.9); // star badge
+}
+function drawBunting(cx,z,yaw,cfg,seed){
+  const cols=[cfg.edge,cfg.accent,"#ffffff","#4cc9f0","#ff5d8f"];
+  for (let k=0;k<=12;k++){
+    const fx=-9.6+k*1.6, sag=Math.sin(k/12*Math.PI)*1.5;
+    const p=local([fx,9.4-sag,0],[cx,0,z],{yaw});
+    if (k<12){ const q=local([fx+1.6,9.4-Math.sin((k+1)/12*Math.PI)*1.5,0],[cx,0,z],{yaw});
+      box([(p[0]+q[0])/2,(p[1]+q[1])/2,p[2]],[1.65,0.07,0.07],"#ffffff",{yaw,bank:Math.atan2(q[1]-p[1],1.6)},0.25); }
+    tri([p[0]-0.42,p[1],p[2]],[p[0]+0.42,p[1],p[2]],[p[0],p[1]-1.05,p[2]],cols[((k+seed)%5+5)%5],0.55);
+  }
+}
 function drawKart(x, y, z, opts={}){
   const body = opts.body || BODIES[meta.garage.body].id;
   const wheels = opts.wheels || WHEELS[meta.garage.wheels].id;
   const color = opts.color || DRIVERS[meta.garage.driver].color;
+  const dark = shade(color,0.62), light = shade(color,1.35);
   const scale = opts.scale || 1;
   const yaw = opts.yaw || 0, bank = opts.bank || 0, pitch = opts.pitch || 0;
   const squash = opts.squash || 1;
   const c = [x, y + 0.55*scale, z];
   const o = { yaw, bank, pitch };
-  if (!opts.ghost) shadowDisc(x, z, 1.5*scale);
+  if (!opts.ghost) shadowDisc(x, z, 1.55*scale);
   const S = v => v*scale;
-  // body variants
+  const L = (px,py,pz) => local([px,py,pz],c,o);
+  // ---- body variants (richer: nose, pods, seat, spoiler, exhausts) ----
   if (body==="teacup"){
     cylinder(c, S(1.05), S(0.85), "#ffffff", o, 0.08, 14);
-    cylinder(local([0,0.42,0],c,o), S(0.92), S(0.12), "#8a5a2b", o, 0.05, 14);
-    box(local([1.15,0.1,0],c,o), [S(0.35),S(0.55),S(0.18)], "#ffffff", o, 0.08);
+    cylinder(L(0,0.42,0), S(0.92), S(0.12), "#8a5a2b", o, 0.05, 14);
+    ringFlat(L(0,0.46,0), S(1.02), S(0.14), color, 0.4, 18);
+    box(L(1.15,0.1,0), [S(0.35),S(0.55),S(0.18)], "#ffffff", o, 0.08);
+    for (let k=0;k<6;k++){ const a=k/6*TAU;
+      octa(L(Math.cos(a)*1.06,0.05,Math.sin(a)*1.06),[S(0.13),S(0.13),S(0.13)],color,o,0.5); }
   } else if (body==="rocket"){
-    cone(local([0,0.15,-0.4],c,o), S(0.85), S(2.6), color, { ...o, pitch:pitch-Math.PI/2 }, 0.15, 12);
-    for (const side of [-1,1]) box(local([side*0.95,0,1.0],c,o), [S(0.16),S(0.8),S(0.9)], "#ff5d47", o, 0.2);
+    cone(L(0,0.15,-0.4), S(0.85), S(2.6), color, { ...o, pitch:pitch-Math.PI/2 }, 0.15, 12);
+    cylinder(L(0,0.15,0.75), S(0.86), S(0.35), "#ffffff", { ...o, pitch:pitch+Math.PI/2 }, 0.3, 12);
+    octa(L(0,0.72,-0.55),[S(0.42),S(0.34),S(0.6)],"#caf0f8",o,0.7); // canopy bubble
+    for (const side of [-1,1]){
+      box(L(side*0.95,0,1.0), [S(0.16),S(0.85),S(0.95)], "#ff5d47", o, 0.2);
+      octa(L(side*0.95,0.48,1.0),[S(0.14),S(0.14),S(0.14)],"#ffc93c",o,0.8);
+    }
   } else if (body==="catbus"){
     box(c, [S(1.9),S(1.15),S(3.0)], color, o, 0.06);
+    box(L(0,-0.62,0),[S(1.94),S(0.22),S(3.04)],dark,o,0.05);
     for (const side of [-1,1]){
-      cone(local([side*0.62,0.85,-1.25],c,o), S(0.3), S(0.65), color, o, 0.05, 6);
-      box(local([side*0.97,0.25,-0.5],c,o), [S(0.06),S(0.6),S(1.7)], "#caf0f8", o, 0.4);
+      cone(L(side*0.62,0.85,-1.25), S(0.3), S(0.65), color, o, 0.05, 6);
+      cone(L(side*0.62,0.82,-1.25), S(0.16), S(0.4), "#ff8fab", o, 0.3, 6);
+      box(L(side*0.97,0.25,-0.5), [S(0.06),S(0.6),S(1.7)], "#caf0f8", o, 0.4);
+      box(L(side*0.97,-0.28,0.6), [S(0.06),S(0.3),S(1.1)], "#ffffff", o, 0.25);
     }
+    octa(L(0,0.05,-1.55),[S(0.3),S(0.22),S(0.12)],"#ff8fab",o,0.5); // nose
+    for (const side of [-1,1]) for (let k=0;k<3;k++)
+      box(L(side*(0.35+k*0.28),0.02,-1.56),[S(0.3),S(0.05),S(0.05)],"#111827",{...o,bank:side*0.18},0.2); // whiskers
   } else if (body==="box"){
     box(c, [S(1.8),S(1.0),S(2.7)], "#c68b4e", o, 0.03);
-    box(local([0,0.55,0],c,o), [S(1.86),S(0.14),S(0.5)], "#a9713a", o, 0.03);
-    box(local([0,0.1,-1.38],c,o), [S(1.2),S(0.55),S(0.06)], "#f5f1e6", o, 0.1);
+    box(L(0,0.55,0), [S(1.86),S(0.14),S(0.5)], "#a9713a", o, 0.03);
+    box(L(0,0.1,-1.38), [S(1.2),S(0.55),S(0.06)], "#f5f1e6", o, 0.1);
+    box(L(0,0.18,-1.42), [S(0.85),S(0.13),S(0.05)], "#ff5d47", o, 0.35);
+    box(L(0,-0.08,-1.42), [S(0.6),S(0.11),S(0.05)], "#33415e", o, 0.2);
+    for (const side of [-1,1]) box(L(side*0.92,0.32,0),[S(0.07),S(0.5),S(2.2)],"#a9713a",o,0.03);
   } else {
-    box(c, [S(1.8),S(0.62),S(2.9)], color, o, 0.1);
-    box(local([0,0.18,-1.25],c,o), [S(1.55),S(0.42),S(0.7)], color, o, 0.12);
-    box(local([0,0.62,1.32],c,o), [S(1.9),S(0.14),S(0.55)], "#111827", o, 0.15);
-    for (const side of [-1,1]) box(local([side*0.72,0.35,1.32],c,o), [S(0.16),S(0.55),S(0.16)], "#111827", o, 0.05);
+    // classic candy kart: chassis, tapered nose, side pods, seat, spoiler
+    box(L(0,-0.28,0), [S(1.7),S(0.34),S(2.95)], dark, o, 0.06);                    // floor pan
+    box(c, [S(1.8),S(0.58),S(2.55)], color, o, 0.1);                               // main shell
+    poly([[-0.72,-0.28,-1.28],[0.72,-0.28,-1.28],[0.72,0.3,-1.28],[-0.72,0.3,-1.28],
+          [-0.34,-0.34,-2.05],[0.34,-0.34,-2.05],[0.34,0.02,-2.05],[-0.34,0.02,-2.05]],
+         [[0,1,5,4],[3,7,6,2],[0,4,7,3],[1,2,6,5],[4,5,6,7]], color, c, o, 0.12); // tapered nose
+    box(L(0,0.05,-1.72),[S(0.5),S(0.12),S(0.85)],"#ffffff",{...o,pitch:pitch-0.18},0.4); // nose stripe
+    octa(L(0,0.12,-2.08),[S(0.3),S(0.2),S(0.14)],"#ffc93c",o,0.9);                 // nose jewel
+    for (const side of [-1,1]){
+      box(L(side*0.98,-0.05,0.25),[S(0.34),S(0.52),S(1.7)],light,o,0.12);          // side pods
+      box(L(side*1.16,0.1,0.25),[S(0.06),S(0.2),S(1.3)],"#ffffff",o,0.35);         // pod stripe
+      box(L(side*0.72,0.42,1.32), [S(0.15),S(0.62),S(0.15)], "#111827", o, 0.05);  // spoiler struts
+    }
+    box(L(0,0.78,1.38), [S(2.0),S(0.13),S(0.58)], dark, { ...o, pitch:pitch+0.16 }, 0.18); // spoiler wing
+    box(L(0,0.86,1.38), [S(2.0),S(0.07),S(0.2)], "#ffffff", { ...o, pitch:pitch+0.16 }, 0.4);
+    for (const side of [-1,1]) octa(L(side*1.02,0.78,1.38),[S(0.13),S(0.2),S(0.3)],color,o,0.5); // wing tips
   }
-  // stripes + headlights
-  box(local([0,0.34,-0.2],c,o), [S(0.55),S(0.1),S(2.5)], "#ffffff", o, 0.35);
-  for (const side of [-1,1])
-    octa(local([side*0.58,0.12,-1.52],c,o), [S(0.22),S(0.22),S(0.14)], "#fff7cc", o, 1.1);
-  // wheels (spin + steer) or hover pads
-  const spin = opts.spin || 0, steer = opts.steer || 0;
-  for (const sx of [-1,1]) for (const sz of [-1,1]){
-    const wp = local([sx*0.98, -0.42*squash, sz*1.02], c, o);
-    if (wheels==="hover"){
-      cylinder(wp, S(0.46), S(0.16), "#00f5d4", o, 0.9+beatPulse()*0.6, 12);
-    } else {
-      const r = wheels==="monster" ? 0.58 : 0.44;
-      cylinder(wp, S(r), S(0.42), "#111827", { yaw:yaw+(sz<0?steer:0), bank:Math.PI/2, pitch:spin }, 0.03, 12);
-      cylinder(wp, S(r*0.55), S(0.46), wheels==="donut" ? "#ff8fab" : "#ffc93c",
-        { yaw:yaw+(sz<0?steer:0), bank:Math.PI/2, pitch:spin }, 0.25, 10);
+  // seat + steering wheel (all bodies)
+  box(L(0,0.42,0.78),[S(0.95),S(0.85),S(0.24)],"#33415e",{...o,pitch:pitch+0.14},0.08);
+  box(L(0,0.48,0.66),[S(0.8),S(0.7),S(0.12)],color,{...o,pitch:pitch+0.14},0.15);
+  const wheelC = L(0,0.72,-0.28);
+  ringFacing(wheelC, S(0.34), S(0.11), "#111827", 0.15, 16);
+  octa(wheelC,[S(0.13),S(0.13),S(0.13)],"#ffc93c",o,0.7);
+  // racing stripes + headlights
+  box(L(0,0.34,-0.2), [S(0.55),S(0.1),S(2.5)], "#ffffff", o, 0.35);
+  for (const side of [-1,1]){
+    octa(L(side*0.58,0.12,-1.52), [S(0.24),S(0.24),S(0.15)], "#fff7cc", o, 1.15);
+    ringFacing(L(side*0.58,0.12,-1.58), S(0.3), S(0.09), "#ffc93c", 0.7, 14);
+  }
+  // exhaust pipes + boost flames
+  for (const side of [-1,1]){
+    cylinder(L(side*0.45,-0.12,1.52), S(0.17), S(0.55), "#9aa7bd", { ...o, pitch:pitch+Math.PI/2 }, 0.25, 10);
+    cylinder(L(side*0.45,-0.12,1.82), S(0.13), S(0.1), "#111827", { ...o, pitch:pitch+Math.PI/2 }, 0.1, 10);
+    if (opts.boost){
+      const fl = 1+Math.sin(T()*34+side)*0.35;
+      cone(L(side*0.45,-0.12,2.25*fl), S(0.3), S(1.15*fl), "#4cc9f0", { ...o, pitch:pitch+Math.PI/2 }, 1.3, 9);
+      cone(L(side*0.45,-0.12,2.05*fl), S(0.18), S(0.8*fl), "#ffffff", { ...o, pitch:pitch+Math.PI/2 }, 1.4, 8);
+      octa(L(side*0.45,-0.12,2.9*fl),[S(0.16),S(0.16),S(0.3)],"#ff9a3d",o,1.2);
     }
   }
-  // chibi driver: head, ears/hat, scarf, expression bubble handled by caller
-  const head = local([0, 1.05, 0.35], c, o);
+  // ---- wheels: tire, whitewall, hubcap, spinning spokes ----
+  const spin = opts.spin || 0, steer = opts.steer || 0;
+  for (const sx of [-1,1]) for (const sz of [-1,1]){
+    const wp = L(sx*0.98, -0.42*squash, sz*1.02);
+    if (wheels==="hover"){
+      cylinder(wp, S(0.46), S(0.16), "#00f5d4", o, 0.9+beatPulse()*0.6, 12);
+      ringFlat([wp[0],wp[1]-S(0.22),wp[2]], S(0.55), S(0.12), "#4cc9f0", 0.8, 16);
+    } else {
+      const r = wheels==="monster" ? 0.58 : 0.44;
+      const wo = { yaw:yaw+(sz<0?steer:0), bank:Math.PI/2, pitch:spin };
+      cylinder(wp, S(r), S(0.42), "#161c2c", wo, 0.03, 12);                        // tire
+      cylinder(wp, S(r*0.8), S(0.44), "#f5f1e6", wo, 0.18, 12);                    // whitewall
+      cylinder(wp, S(r*0.55), S(0.47), wheels==="donut" ? "#ff8fab" : "#ffc93c", wo, 0.3, 10); // hub
+      for (let k=0;k<(opts.simple?0:3);k++){ const a = spin + k*TAU/3;              // spokes
+        const sp = L(sx*1.22, -0.42*squash + Math.sin(a)*r*0.34, sz*1.02 + Math.cos(a)*r*0.34);
+        octa(sp,[S(0.09),S(0.13),S(0.13)],"#ffffff",o,0.55); }
+      octa(L(sx*1.24,-0.42*squash,sz*1.02),[S(0.1),S(0.14),S(0.14)],"#111827",o,0.4); // axle cap
+      if (wheels==="donut"&&!opts.simple) for (let k=0;k<5;k++){ const a=spin*1.0+k*1.35; // sprinkles
+        octa(L(sx*1.23,-0.42*squash+Math.sin(a)*r*0.55,sz*1.02+Math.cos(a)*r*0.55),
+          [S(0.06),S(0.06),S(0.06)],["#fee440","#4cc9f0","#2ee6a8"][k%3],o,0.7); }
+    }
+  }
+  // drift sparks + smoke at rear wheels
+  if (opts.driftTier){
+    const sparkCol = ["","#4cc9f0","#ff9a3d","#e0aaff"][opts.driftTier];
+    for (const sx of [-1,1]) for (let k=0;k<4;k++){
+      const ph = (T()*9 + k*0.27 + sx*0.13) % 1;
+      octa(L(sx*(1.05+ph*0.7), -0.62+ph*0.55, 1.15+ph*1.5),
+        [S(0.13*(1-ph)+0.04),S(0.13*(1-ph)+0.04),S(0.2)], sparkCol, o, 1.35);
+      if (k<2) octa(L(sx*1.1, -0.5+ph*0.8, 1.5+ph*1.8),
+        [S(0.22+ph*0.3),S(0.18+ph*0.24),S(0.22+ph*0.3)], "#e8edf7", o, 0.25);
+    }
+  }
+  // ---- chibi driver: suit, arms, helmet, ears, face, flowing scarf ----
   const bob = Math.sin(T()*7 + (opts.phase||0)) * 0.06;
-  octa([head[0], head[1]+bob, head[2]], [S(0.52),S(0.52),S(0.52)], opts.ghost ? "#caf0f8" : "#ffe0bd", o, opts.ghost?0.5:0.05);
-  box(local([0,0.62,0.35],c,o), [S(0.85),S(0.55),S(0.6)], color, o, 0.08);
-  for (const side of [-1,1])
-    cone(local([side*0.34,1.52,0.35],c,o), S(0.2), S(0.45), color, o, 0.08, 6);
-  box(local([0,0.78,0.72],c,o), [S(0.7),S(0.18),S(0.7)], "#ff5d47", o, 0.3);
-  // eyes (front)
-  for (const side of [-1,1])
-    octa(local([side*0.2,1.12,-0.14],c,o), [S(0.09),S(0.13),S(0.06)], "#111827", o, 0.2);
+  box(L(0,0.62+bob*0.4,0.35), [S(0.85),S(0.58),S(0.62)], color, o, 0.1);           // suit
+  box(L(0,0.66+bob*0.4,0.02), [S(0.5),S(0.42),S(0.1)], "#ffffff", o, 0.3);         // chest bib
+  octa(L(0,0.7+bob*0.4,-0.04),[S(0.16),S(0.16),S(0.08)],"#ffc93c",o,0.8);          // medal
+  for (const side of [-1,1]){                                                       // arms to wheel
+    box(L(side*0.52,0.72+bob*0.4,0.02),[S(0.2),S(0.2),S(0.72)],color,{...o,pitch:pitch-0.25},0.1);
+    octa(L(side*0.34,0.78+bob*0.4,-0.3),[S(0.15),S(0.15),S(0.15)],"#ffe0bd",o,0.15); // hands
+  }
+  const head = L(0, 1.08+bob, 0.35);
+  octa(head, [S(0.52),S(0.52),S(0.52)], opts.ghost ? "#caf0f8" : "#ffe0bd", o, opts.ghost?0.5:0.06);
+  octa(L(0,1.3+bob,0.42),[S(0.56),S(0.4),S(0.56)],color,o,0.16);                   // helmet dome
+  box(L(0,1.52+bob,0.42),[S(0.22),S(0.16),S(0.95)],"#ffffff",o,0.4);               // helmet stripe
+  box(L(0,1.18+bob,-0.12),[S(0.78),S(0.2),S(0.14)],"#22304d",o,0.55);              // visor
+  box(L(0,1.22+bob,-0.2),[S(0.6),S(0.07),S(0.05)],"#9be7ff",o,0.95);               // visor shine
+  for (const side of [-1,1]){
+    cone(L(side*0.36,1.56+bob,0.35), S(0.2), S(0.46), color, o, 0.1, 6);           // ears
+    cone(L(side*0.36,1.52+bob,0.3), S(0.11), S(0.3), "#ff8fab", o, 0.35, 6);       // inner ear
+    octa(L(side*0.2,1.08+bob,-0.14), [S(0.09),S(0.13),S(0.06)], "#111827", o, 0.25); // eyes
+    octa(L(side*0.38,0.94+bob,-0.1), [S(0.13),S(0.09),S(0.06)], "#ffb3c6", o, 0.4);  // cheeks
+  }
+  octa(L(0,0.94+bob,-0.16),[S(0.11),S(0.08),S(0.07)],"#ff8fab",o,0.45);            // nose
+  // scarf: collar + two flowing tails
+  box(L(0,0.8+bob,0.55), [S(0.74),S(0.2),S(0.66)], "#ff5d47", o, 0.32);
+  for (const side of (opts.simple?[]:[-1,1])){
+    const sway = Math.sin(T()*9+side*1.4+(opts.phase||0))*0.16;
+    box(L(side*0.3,0.82+bob+sway*0.4,1.15),[S(0.26),S(0.1),S(0.85)],"#ff5d47",{...o,pitch:pitch+0.22+sway},0.32);
+    box(L(side*0.3,0.9+bob+sway,1.62),[S(0.26),S(0.1),S(0.4)],"#ffc93c",{...o,pitch:pitch+0.4+sway},0.4);
+  }
   if (opts.balloonCount !== undefined)
     for (let i=0;i<opts.balloonCount;i++){
       const bx = x + Math.sin(T()*3+i*2.1)*0.8, by = y + 3.1 + Math.sin(T()*4+i)*0.25;
+      box([(bx+x)/2,(by+y+1.6)/2,z+0.45],[0.035,by-y-1.4,0.035],"#ffffff",{bank:Math.atan2(bx-x,by-y)},0.3);
       octa([bx,by,z+0.6],[0.5,0.62,0.5],["#ff5d8f","#4cc9f0","#ffc93c"][i%3],{},0.55);
+      octa([bx-0.16,by+0.24,z+0.22],[0.16,0.2,0.1],"#ffffff",{},0.8);
     }
   if (opts.shield){
     ringFlat([x,y+0.25,z], 2.1+beatPulse()*0.3, 0.22, "#ff8fab", 0.95, 32);
     ringFlat([x,y+1.9,z], 1.7, 0.16, "#4cc9f0", 0.8, 32);
+    ringFacing([x,y+1.15,z], 2.0, 0.13, "#e0aaff", 0.65, 30);
   }
   if (opts.heldItem){
-    const hp = local([0,0.45,2.15], c, o);
+    const hp = L(0,0.45,2.15);
     if (opts.heldItem==="banana") cone(hp, S(0.34), S(1.0), "#fee440", { pitch:1.1 }, 0.5, 8);
     else octa(hp, [S(0.55),S(0.55),S(0.55)], "#ff8fab", { yaw:T()*3 }, 0.8);
   }
@@ -421,16 +687,18 @@ function drawKart(x, y, z, opts={}){
 function drawTrack(){
   const cfg = mapCfg(), dist = state.distance;
   const baseC = centerAt(dist);
-  // clouds / ground far below
-  box([0,-16,-80],[190,2,220],cfg.ground,{},0.02);
-  for (let i=0;i<14;i++){
-    const seg = Math.floor(dist/26)+i, z = 14 - i*26 + (dist%26);
+  drawSky(cfg, dist);
+  // far ground apron + soft cloud sea at the edges
+  box([0,-3.2,-95],[300,2.4,240],shade(cfg.ground,0.92),{},0.03);
+  for (let i=0;i<12;i++){
+    const seg = Math.floor(dist/30)+i, z = 16 - i*30 + (dist%30);
     for (const side of [-1,1]){
       const h = hash(seg*7+side*31);
-      octa([side*(26+h*36), -9+h*7, z], [9+h*8,2.6,6+h*5], "#ffffff", {}, 0.06);
+      octa([side*(34+h*40), -5.5+h*4, z], [11+h*9,2.8,7+h*5], "#ffffff", {}, 0.10);
+      octa([side*(30+h*34), -4.2+h*4, z-6], [7+h*6,2.1,5+h*4], "#eaf6ff", {}, 0.10);
     }
   }
-  // track segments (perfectly aligned grid, curved by centre line)
+  // track segments (aligned grid, curved by centre line)
   const segLen = 10;
   for (let i=-1;i<18;i++){
     const z = 12 - i*segLen + (dist % segLen);
@@ -438,58 +706,103 @@ function drawTrack(){
     const cx = centerAt(dHere) - baseC;
     const cxNext = centerAt(dHere+segLen) - baseC;
     const yaw = Math.atan2(cxNext-cx, segLen);
+    const segIdx = Math.floor(dHere/segLen);
     const surf = surfaceAt(dHere);
     const col = surf.tint && Math.floor(dHere/320)%2===1 ? surf.tint : cfg.track;
-    box([cx,-0.35,z-segLen/2],[19,0.7,segLen+0.35],col,{yaw},0.04);
-    // edge rails + centre dashes
+    // mown ground stripes either side of the road
+    box([cx,-1.05,z-segLen/2],[150,0.5,segLen+0.35],
+      shade(cfg.ground, segIdx%2===0?1.0:0.88),{yaw},0.03);
+    // road: skirt, surface, sheen centre band
+    box([cx,-0.5,z-segLen/2],[20.4,0.85,segLen+0.35],shade(col,0.62),{yaw},0.03);
+    box([cx,-0.18,z-segLen/2],[19,0.5,segLen+0.35],col,{yaw},0.05);
+    box([cx,0.09,z-segLen/2],[12.5,0.06,segLen+0.2],shade(col,1.13),{yaw},0.06);
+    // candy rumble strips + glowing edge lines + barrier blocks + top rail
     for (const side of [-1,1]){
-      box([cx+side*9.3,0.28,z-segLen/2],[0.55,0.85,segLen+0.3],cfg.edge,{yaw},0.45+beatPulse()*0.35);
-      box([cx+side*8.55,0.06,z-segLen/2],[0.4,0.12,segLen],"#ffffff",{yaw},0.3);
+      box([cx+side*9.05,0.1,z-segLen/2],[0.95,0.14,segLen+0.2],
+        segIdx%2===0?cfg.edge:"#ffffff",{yaw},0.4);
+      box([cx+side*8.35,0.13,z-segLen/2],[0.34,0.1,segLen],"#ffffff",{yaw},0.55);
+      box([cx+side*10.05,0.42,z-segLen/2],[0.85,1.05,segLen+0.25],
+        segIdx%2===0?cfg.edge:shade(cfg.edge,1.3),{yaw},0.4+beatPulse()*0.25);
+      box([cx+side*10.05,1.02,z-segLen/2],[0.95,0.2,segLen+0.25],"#ffffff",{yaw},0.5);
+      box([cx+side*10.05,1.2,z-segLen/2],[0.4,0.14,segLen+0.25],cfg.accent,{yaw},0.75+beatPulse()*0.45);
     }
-    if (Math.floor(dHere/segLen)%2===0)
-      box([cx,0.05,z-segLen/2],[0.55,0.1,4.6],"#ffffff",{yaw},0.35);
-    // start/finish checker every lap length
+    // centre + lane dashes (staggered)
+    if (segIdx%2===0) box([cx,0.14,z-segLen/2],[0.6,0.08,4.8],"#ffffff",{yaw},0.45);
+    else if (i<14) for (const lx of [-3.4,3.4])
+      box([cx+lx,0.13,z-segLen/2],[0.42,0.07,3.6],shade(cfg.accent,1.25),{yaw},0.4);
+    // start/finish: double checker + candy arch with banner + bunting
     const lapLen = cfg.goal/3;
-    if (Math.abs(((dHere % lapLen)+lapLen)%lapLen) < segLen)
-      for (let k=0;k<8;k++)
-        box([cx-8.2+k*2.35,0.08,z-segLen/2],[2.3,0.12,segLen*0.8],k%2?"#111827":"#ffffff",{yaw},0.15);
-    // side scenery: houses/trees/mascots
+    if (Math.abs(((dHere % lapLen)+lapLen)%lapLen) < segLen){
+      for (let row=0;row<2;row++) for (let k=0;k<9;k++)
+        box([cx-8.45+k*2.11,0.16,z-segLen/2+(row-0.5)*2.6],[2.05,0.1,2.5],
+          (k+row)%2?"#111827":"#ffffff",{yaw},0.18);
+      const gz = z-segLen/2;
+      for (const side of [-1,1]){ // striped pillars
+        for (let s2=0;s2<6;s2++)
+          cylinder([cx+side*11.3,0.9+s2*1.55,gz],0.85,1.55,s2%2?"#ffffff":cfg.edge,{},0.35,12);
+        octa([cx+side*11.3,10.6,gz],[0.85,0.85,0.85],cfg.accent,{yaw:T()*2},0.95);
+      }
+      box([cx,9.9,gz],[24.5,2.0,1.1],cfg.accent,{yaw},0.5);                 // banner
+      box([cx,9.9,gz-0.6],[21,1.25,0.16],"#ffffff",{yaw},0.45);
+      for (let k=0;k<9;k++) octa([cx-8.8+k*2.2,9.9,gz-0.75],[0.5,0.62,0.14],
+        k%2?cfg.edge:"#111827",{yaw:T()*1.5+k},0.7);                        // banner stars
+      drawBunting(cx,gz+2.5,yaw,cfg,segIdx);
+    }
+    // flowers + grass tufts near the barriers (seeded per segment)
+    for (let k=0;k<(i<13?3:0);k++){
+      const h = hash(segIdx*41+k*7.3);
+      const side = k%2?1:-1;
+      const fx = cx + side*(12.2+h*4.5), fz = z - h*segLen;
+      cone([fx,0.42,fz],0.34,0.85,shade(cfg.ground,0.72),{},0.08,6);
+      octa([fx,0.95,fz],[0.24,0.24,0.24],["#ff5d8f","#fee440","#ffffff","#e0aaff"][Math.floor(h*16)%4],{},0.6);
+    }
+    // side scenery: houses / trees / lamps / crowd / balloons
     const seg = Math.floor(dHere/26);
     if (i%3===0) for (const side of [-1,1]){
       const h = hash(seg*13+side*57);
-      const bx = cx + side*(17+h*9), bz = z-8;
-      if (h > 0.45){
-        box([bx,2.6,bz],[6.5,5.2,6.5],cfg.building[Math.floor(h*7)%4],{},0.04);
-        cone([bx,6.6,bz],5.2,3.4,cfg.prop,{},0.12,4);
-        box([bx-side*3.3,3.1,bz],[0.15,1.5,1.8],"#fff7cc",{},0.7);
-      } else {
-        cylinder([bx,1.7,bz],0.42,3.4,"#8a5a2b",{},0.03,8);
-        octa([bx,4.9,bz],[2.5,2.9,2.5],"#2fbf71",{},0.08);
-        octa([bx+1.4,3.9,bz+0.8],[1.6,1.8,1.6],"#57cc99",{},0.08);
-      }
-      // crowd mascot
-      if (hash(seg*29+side) > 0.55){
-        const mx = cx + side*12.4;
-        octa([mx,1.15+Math.abs(Math.sin(T()*6+seg))*0.35,z-3],[0.62,0.72,0.62],cfg.prop,{},0.25);
-        octa([mx,2.15+Math.abs(Math.sin(T()*6+seg))*0.35,z-3],[0.45,0.45,0.45],"#ffe0bd",{},0.1);
+      const bx = cx + side*(19+h*10), bz = z-8;
+      if (h > 0.42) drawHouse(bx,bz,side,h,cfg);
+      else drawTree(bx,bz,h,cfg);
+      if (hash(seg*29+side) > 0.5) drawCrowd(cx+side*14.6, z-3, seg, side, cfg);
+      if (hash(seg*37+side*3) > 0.72){ // balloon bunch
+        const bx2 = cx+side*13.2, by = 6.4+Math.sin(T()*1.8+seg)*0.4;
+        box([bx2,3.4,z-6],[0.05,5.6,0.05],"#ffffff",{},0.25);
+        for (let k=0;k<3;k++)
+          octa([bx2+(k-1)*0.85,by+Math.abs(k-1)*-0.5,z-6],[0.62,0.78,0.62],
+            [cfg.edge,cfg.accent,"#4cc9f0"][k],{},0.6);
       }
     }
-    // arch gates / loop rings
+    if (Math.floor(dHere/52) !== Math.floor((dHere+segLen)/52))
+      for (const side of [-1,1]) drawLamp(cx+side*12.1, z-segLen/2, side, cfg);
+    if (Math.floor(dHere/130) !== Math.floor((dHere+segLen)/130) && dHere>40)
+      drawBunting(cx, z-segLen/2, yaw, cfg, segIdx);
+    // rainbow arch gates
     if (Math.floor(dHere/180) !== Math.floor((dHere+segLen)/180)){
       const gz = z-segLen/2;
-      for (let k=0;k<18;k++){
-        const a = k/18*Math.PI*2;
-        box([cx+Math.cos(a)*10.5, 5.6+Math.sin(a)*5.6, gz],[1.15,1.15,0.7],
-          k%3?cfg.accent:"#ffffff",{bank:a},0.75);
+      const cols=[cfg.edge,cfg.accent,"#ffffff","#4cc9f0"];
+      for (let k=0;k<20;k++){
+        const a = k/20*Math.PI*2;
+        box([cx+Math.cos(a)*11, 6.0+Math.sin(a)*6.0, gz],[1.3,1.3,0.8],
+          cols[k%4],{bank:a},0.8);
+        if (k%2===0) octa([cx+Math.cos(a)*12.1,6.0+Math.sin(a)*7.1,gz],
+          [0.34,0.34,0.34],"#fff3b0",{},1.0);
       }
     }
   }
-  // distant castle + sun/moon
-  octa([-52,30,-165],[11,11,11],"#fff7cc",{},0.35);
-  box([48,8,-160],[13,24,13],cfg.building[0],{},0.05);
-  cone([48,26,-160],10,13,cfg.prop,{},0.15,4);
-  box([-46,5,-150],[10,16,10],cfg.building[1],{},0.05);
-  cone([-46,17,-150],8,10,cfg.accent,{},0.15,4);
+  // distant candy castles on the horizon
+  for (const [px,pz,sc] of [[52,-158,1],[-50,-150,0.8]]){
+    box([px,7*sc,pz],[12*sc,18*sc,12*sc],cfg.building[0],{},0.06);
+    cone([px,21*sc,pz],9*sc,11*sc,cfg.prop,{},0.16,4);
+    for (const side of [-1,1]){
+      cylinder([px+side*8.5*sc,6*sc,pz],2.6*sc,15*sc,cfg.building[1],{},0.06,10);
+      cone([px+side*8.5*sc,16.5*sc,pz],3.6*sc,6*sc,cfg.accent,{},0.2,8);
+      tri([px+side*8.5*sc,20.6*sc,pz],[px+side*8.5*sc,19.2*sc,pz],
+          [px+side*8.5*sc+2.6*sc,19.9*sc,pz],cfg.edge,0.7); // pennant
+    }
+    for (let wy=0;wy<3;wy++) for (let wx=0;wx<2;wx++)
+      box([px+(wx-0.5)*5*sc,(5+wy*4.5)*sc,pz+6.1*sc],[1.7*sc,2.2*sc,0.2],"#fff3b0",{},0.8);
+    octa([px,27.5*sc,pz],[0.9*sc,0.9*sc,0.9*sc],cfg.accent,{yaw:T()*2},1.0);
+  }
 }
 
 /* ---------- settings ---------- */
@@ -1149,12 +1462,15 @@ function render(){
   // coins / boxes / pads / ramps
   for(const c of state.coinsArr){
     const d=state.distance-c.z;
-    cylinder([relX(c.x,d),c.y,c.z],0.52,0.14,"#ffc93c",{yaw:T()*4+c.spin,bank:Math.PI/2},0.85,14);
+    cylinder([relX(c.x,d),c.y,c.z],0.55,0.15,"#ffc93c",{yaw:T()*4+c.spin,bank:Math.PI/2},0.9,10);
+    octa([relX(c.x,d),c.y,c.z],[0.26,0.34,0.12],"#fff3b0",{yaw:T()*4+c.spin},1.1);
+    ringFlat([relX(c.x,d),0.14,c.z],0.62,0.13,"#ffc93c",0.45,12);
   }
   for(const b of state.boxes){
     const d=state.distance-b.z, bx=relX(b.x,d), bob=Math.sin(T()*3.4+b.spin)*0.28;
     box([bx,1.35+bob,b.z],[1.35,1.35,1.35],"#ff8fab",{yaw:T()*2.2+b.spin,bank:0.35},0.55);
     box([bx,1.35+bob,b.z],[1.5,0.34,1.5],"#ffffff",{yaw:T()*2.2+b.spin},0.65);
+    box([bx,1.35+bob,b.z],[0.34,1.5,1.5],"#ffffff",{yaw:T()*2.2+b.spin},0.6);
     octa([bx,1.35+bob,b.z],[0.42,0.42,0.42],"#fee440",{yaw:-T()*3},1.0);
     ringFlat([bx,0.16,b.z],1.25+beatPulse()*0.25,0.18,"#ff8fab",0.8,24);
   }
@@ -1222,7 +1538,7 @@ function render(){
     if(rz>18||rz<-165)continue;
     const rx=relX(r.x,r.progress);
     const spinYaw=r.spinTimer>0?T()*14:Math.sin(state.time*2+r.phase)*0.14;
-    drawKart(rx,0,rz,{body:r.body,color:r.color,yaw:spinYaw,spin:player.spin*0.9,phase:r.phase,
+    drawKart(rx,0,rz,{body:r.body,color:r.color,yaw:spinYaw,spin:player.spin*0.9,phase:r.phase,simple:rz<-65,
       scale:r.flat>0?1.12:1,squash:r.flat>0?0.35:1,shield:r.shield,cloud:r.cloud>0,
       balloonCount:state.raceMode==="balloon"?r.balloons:undefined});
     if(state.rivalTag===r)octa([rx,4.3+Math.sin(T()*6)*0.2,rz],[0.55,0.55,0.2],"#ff5d47",{yaw:T()*4},1.0);
@@ -1230,8 +1546,10 @@ function render(){
   // player
   const squashY=1-state.squash*0.32, squashXZ=1+state.squash*0.22;
   const spinYaw=state.spinTimer>0?T()*16:player.yaw;
+  const driftTier = state.drifting ? (state.driftCharge>=2.2?3:state.driftCharge>=1.3?2:state.driftCharge>=0.55?1:0) : 0;
   drawKart(player.x,player.y,0,{yaw:spinYaw,bank:player.bank,pitch:player.pitch,
     spin:player.spin,steer:player.steer,scale:(state.megaTimer>0?1.85:1)*squashXZ,squash:squashY,
+    boost:state.boostTimer>0,driftTier,
     shield:state.shieldTimer>0,cloud:state.cloudTimer>0,
     heldItem:state.itemHeld?state.item:null,
     balloonCount:state.raceMode==="balloon"?state.balloons:undefined});
@@ -1255,7 +1573,8 @@ function render(){
   const proj=matPerspective(fov,W/H,0.1,420);
   const view=matLookAt(eye,look,[0,1,0]);
   const mvp=matMultiply(proj,view);
-  gl.clearColor(cfg.sky[0],cfg.sky[1],cfg.sky[2],1);
+  const art=skyArt(), horizonRgb=hexRgb(art.horizon);
+  gl.clearColor(horizonRgb[0],horizonRgb[1],horizonRgb[2],1);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
   gl.useProgram(meshProg);
@@ -1267,6 +1586,9 @@ function render(){
   bind("aPos",3,0);bind("aNormal",3,3);bind("aColor",3,6);bind("aGlow",1,9);
   gl.uniformMatrix4fv(gl.getUniformLocation(meshProg,"uMVP"),false,mvp);
   gl.uniformMatrix4fv(gl.getUniformLocation(meshProg,"uView"),false,view);
+  const setVec3=(name,hex)=>{const loc=gl.getUniformLocation(meshProg,name);
+    if(loc){const c=hexRgb(hex);gl.uniform3f(loc,c[0],c[1],c[2]);}};
+  setVec3("uFogColor",art.fog); setVec3("uSkyTint",art.top); setVec3("uGroundTint",cfg.ground);
   gl.drawArrays(gl.TRIANGLES,0,verts.length/10);
   const pts=[];
   if(settings.particles)for(let i=0;i<110;i++){

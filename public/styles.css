@@ -147,3 +147,35 @@ kbd{background:var(--ink);color:#111;border:1px solid #000;box-shadow:2px 2px 0 
 .touch-controls .gas{background:var(--teal);color:#06251c}
 .touch-left,.touch-right{display:flex;gap:10px;align-items:flex-end}
 @media(min-width:900px){.touch-controls{display:none!important}}
+
+/* ===== v4 premium candy polish (layout/alignment unchanged) ===== */
+.stage{border-radius:22px;border-width:4px}
+.screen{background:linear-gradient(100deg,rgba(7,11,23,.62) 0%,rgba(7,11,23,.28) 55%,rgba(7,11,23,.05) 100%)}
+.screen.modal{background:rgba(7,11,23,.78)}
+h1{text-shadow:0 4px 0 #b03a2e,0 8px 0 rgba(0,0,0,.45),0 14px 28px rgba(0,0,0,.5)}
+h1 em{text-shadow:0 4px 0 #b8860b,0 8px 0 rgba(0,0,0,.45)}
+.eyebrow{background:rgba(7,19,13,.55);display:inline-block;padding:5px 12px;border-radius:999px;border:2px solid rgba(46,230,168,.5)}
+.primary-btn,.secondary-btn{border-radius:16px}
+.primary-btn{background:linear-gradient(180deg,#ff7a5c,#ff5d47 55%,#e84a35)}
+.secondary-btn{background:linear-gradient(180deg,#ffffff,#f0e9d8)}
+.coin-pill,.icon-btn{border-radius:999px}
+.brand-mark{border-radius:9px}
+.hud-left,.hud-center,.hud-right{background:rgba(10,16,34,.55);border:2px solid rgba(255,255,255,.16);border-radius:16px;padding:10px 14px;backdrop-filter:blur(3px)}
+.hud-center{justify-self:center}
+.hud-right{justify-self:end}
+.bar{border-radius:999px;overflow:hidden}
+.bar-fill.xp{background:repeating-linear-gradient(45deg,#ffc93c 0 12px,#ffb703 12px 24px)}
+.ability{border-radius:999px}
+.combo{border-radius:12px}
+.announce{border-radius:18px}
+.toast{border-radius:999px}
+.drawer{border-radius:22px 0 0 22px}
+.shop-item,.leader-row,.map-card,.upgrade-card,.final-stats div{border-radius:16px}
+.buy-btn,.skin-btn{border-radius:12px}
+.touch-controls button{border-radius:18px}
+.loading-screen{background:radial-gradient(ellipse at 50% 35%,#1c2c52 0%,#070b17 70%)}
+.loading-card{border-radius:26px}
+.loading-bar{border-radius:999px}
+#loadingFill{background:repeating-linear-gradient(45deg,#2ee6a8 0 14px,#25c98f 14px 28px);border-radius:999px}
+.vignette{background:radial-gradient(ellipse at center,transparent 58%,rgba(4,6,16,.42) 100%)}
+kbd{border-radius:6px}
